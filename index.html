@@ -1,0 +1,1533 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>STUDY FLOW – Personal Exam Dashboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            cream: '#FAF7F5',
+            surface: '#FFFFFF',
+            blush: '#FDE8EE',
+            blushDark: '#E88DA8',
+            mint: '#E3F4EE',
+            mintDark: '#4D9E85',
+            lavender: '#EFEAFD',
+            lavenderDark: '#8B74D6',
+            skyPastel: '#E6F2FC',
+            skyDark: '#4E8CC9',
+            peachPastel: '#FFF0E1',
+            peachDark: '#D98A4E',
+            ink: '#2D2A32',
+            muted: '#6E6A78',
+            hairline: '#EAE4E8'
+          },
+          fontFamily: {
+            sans: ['-apple-system', 'BlinkMacSystemFont', '"SF Pro Display"', '"Segoe UI"', 'Roboto', 'sans-serif']
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      background-color: #FAF7F5;
+      color: #2D2A32;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .soft-card {
+      background: #FFFFFF;
+      border: 1px solid #EAE4E8;
+      border-radius: 24px;
+      box-shadow: 0 8px 24px -12px rgba(45, 42, 50, 0.08);
+      transition: transform 0.18s ease, box-shadow 0.18s ease;
+    }
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useMemo, useRef } = React;
+
+    const STORAGE_KEY = 'STUDY_FLOW_V1_DATA';
+
+    const EXAM_MILESTONES = [
+      { date: '2026-12-17', label: 'Thi Địa Lý (Chiều 17/12)' },
+      { date: '2026-12-21', label: 'Thi Ngữ Văn & Lịch Sử (Chiều 21/12)' },
+      { date: '2026-12-23', label: 'Thi Toán & Tiếng Anh (Sáng 23/12)' },
+      { date: '2026-12-24', label: 'Thi Vật Lý & Hóa Học (Sáng 24/12)' }
+    ];
+
+    const CATEGORY_STYLES = {
+      school: {
+        label: 'Học ở trường / Thi',
+        bg: 'bg-skyPastel/80',
+        border: 'border-skyDark/30',
+        badge: 'bg-skyPastel text-skyDark',
+        dot: '#4E8CC9'
+      },
+      study: {
+        label: 'Tự học',
+        bg: 'bg-lavender/75',
+        border: 'border-lavenderDark/30',
+        badge: 'bg-lavender text-lavenderDark',
+        dot: '#8B74D6'
+      },
+      extra: {
+        label: 'Học thêm',
+        bg: 'bg-blush/80',
+        border: 'border-blushDark/35',
+        badge: 'bg-blush text-[#B95272]',
+        dot: '#E88DA8'
+      },
+      rest: {
+        label: 'Nghỉ ngơi',
+        bg: 'bg-mint/75',
+        border: 'border-mintDark/30',
+        badge: 'bg-mint text-mintDark',
+        dot: '#4D9E85'
+      },
+      leisure: {
+        label: 'Giải trí',
+        bg: 'bg-peachPastel/80',
+        border: 'border-peachDark/30',
+        badge: 'bg-peachPastel text-peachDark',
+        dot: '#D98A4E'
+      },
+      practice: {
+        label: 'Luyện đề',
+        bg: 'bg-[#FFF3F6]',
+        border: 'border-[#E27B9B]/40',
+        badge: 'bg-[#FCE2EA] text-[#A84061]',
+        dot: '#E27B9B'
+      }
+    };
+
+    function parseTimeToMinutes(rangeStr) {
+      const m = rangeStr.match(/(\d{1,2}):(\d{2})–(\d{1,2}):(\d{2})/);
+      if (!m) return 45;
+      const start = parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
+      const end = parseInt(m[3], 10) * 60 + parseInt(m[4], 10);
+      return end >= start ? end - start : (24 * 60 - start) + end;
+    }
+
+    function detectCategory(activity, subject, content) {
+      const a = activity.toLowerCase();
+      const s = subject.toLowerCase();
+      const c = content.toLowerCase();
+      if (a.includes('thi chính thức') || a.includes('lịch cố định') || c.includes('học chính khóa') || c.includes('học trên lớp')) {
+        return { category: 'school', locked: true };
+      }
+      if (a.includes('luyện đề') || c.includes('thi thử') || c.includes('làm đề') || c.includes('luyện 28 câu')) {
+        return { category: 'practice', locked: false };
+      }
+      if (a.includes('giải trí') || c.includes('giải trí')) {
+        return { category: 'leisure', locked: false };
+      }
+      if (a.includes('nghỉ') || a.includes('ăn trưa') || a.includes('ăn tối') || a.includes('chuẩn bị thi') || (s === '—' && a.includes('ngủ'))) {
+        return { category: 'rest', locked: false };
+      }
+      return { category: 'study', locked: false };
+    }
+
+    function buildRows(date, dayLabel, rows) {
+      return {
+        date,
+        dayLabel,
+        blocks: rows.map((r, idx) => {
+          const [time, activity, subject, content, goal] = r;
+          const { category, locked } = detectCategory(activity, subject, content);
+          const durationMin = parseTimeToMinutes(time);
+          return {
+            id: `${date}-${idx}`,
+            time,
+            activity,
+            subject,
+            content,
+            goal,
+            category,
+            locked,
+            isCustom: false,
+            durationMin,
+            status: 'not_started' // not_started | in_progress | completed
+          };
+        }),
+        tasks: rows
+          .filter((r) => {
+            const { category } = detectCategory(r[1], r[2], r[3]);
+            return category === 'study' || category === 'practice';
+          })
+          .slice(0, 5)
+          .map((r, idx) => ({
+            id: `task-${date}-${idx}`,
+            title: `${r[2]}: ${r[3]}`,
+            subject: r[2],
+            priority: idx === 0 ? 'High' : idx < 3 ? 'Medium' : 'Low',
+            estimatedMin: parseTimeToMinutes(r[0]),
+            dueTime: r[0].split('–')[1] || '22:00',
+            done: false
+          })),
+        pomodoroCount: 0,
+        actualStudyMin: 0
+      };
+    }
+
+    const INITIAL_DAYS = {
+      '2026-12-13': buildRows('2026-12-13', 'Chủ nhật – 13/12/2026 (Bắt đầu từ 19:00 – Khởi động & dàn đều 7 môn)', [
+        ['19:00–19:50', 'Ôn tập', 'Địa Lý', 'Hệ thống đề cương HK1 phần thi ngày 17/12', 'Nắm trọn khung lý thuyết & số liệu'],
+        ['19:50–20:05', 'Nghỉ ngơi', '—', 'Đi lại, uống nước, thư giãn ngắn', 'Giữ độ tỉnh táo'],
+        ['20:05–20:55', 'Học tập', 'Toán', 'Rà soát C1–C4 & Bài 13 (số đặc trưng đo xu thế trung tâm)', 'Xác định bài/dạng còn yếu'],
+        ['20:55–21:40', 'Học tập', 'Tiếng Anh', 'Ôn từ vựng & word form Unit 3–5 (invent, collect, volunteer, organise...)', 'Nắm họ từ & cách dùng cơ bản'],
+        ['21:40–21:55', 'Nghỉ ngơi', '—', 'Thư giãn mắt, giải lao nhẹ', 'Tránh quá tải đầu óc'],
+        ['21:55–22:35', 'Học tập', 'Vật Lý & Hóa Học', 'Hệ thống công thức Lý + tính chất/phương trình Hóa theo đề cương HK1', 'Củng cố kiến thức nền tảng'],
+        ['22:35–23:05', 'Học tập', 'Lịch Sử & Ngữ Văn', 'Rà soát đề cương Sử + lập khung dàn ý bài viết Văn HK1', 'Nắm mạch kiến thức & hướng làm bài'],
+        ['23:05–23:30', 'Dự phòng & ngủ', 'Các môn', 'Bù phần chưa xong + vệ sinh cá nhân, đi ngủ', 'Chốt ngày gọn gàng, giữ sức']
+      ]),
+      '2026-12-14': buildRows('2026-12-14', 'Thứ Hai – 14/12/2026 (Tăng tốc Địa Lý + giữ nhịp 6 môn)', [
+        ['04:30–05:15', 'Ôn tập', 'Địa Lý', 'Active recall các ý trọng tâm & kỹ năng đọc số liệu/Atlat', 'Ghi nhớ sâu phần thi 17/12'],
+        ['05:15–05:25', 'Nghỉ ngơi', '—', 'Vươn vai, uống nước, chuẩn bị', 'Tỉnh táo đầu ngày'],
+        ['05:25–06:00', 'Học tập', 'Tiếng Anh', 'Collocation, compound sentences, passive voice & too/enough (Unit 3–5)', 'Vận dụng đúng cấu trúc câu'],
+        ['06:00–11:00', 'Lịch cố định', '—', 'Đi học, học chính khóa trên lớp', 'Hoàn thành tốt giờ trên lớp'],
+        ['11:00–11:15', 'Nghỉ ngơi', '—', 'Ngủ trưa ngắn (15 phút)', 'Nạp lại tỉnh táo'],
+        ['11:15–11:55', 'Học tập', 'Lịch Sử', 'Hệ thống sự kiện & nhân vật theo đề cương HK1', 'Nhớ chính xác mốc & bản chất'],
+        ['11:55–12:30', 'Ăn trưa & thư giãn', '—', 'Ăn trưa, nghỉ mắt', 'Thư giãn nhẹ buổi trưa'],
+        ['12:30–17:30', 'Lịch cố định', '—', 'Học trên lớp / di chuyển / nghỉ giải lao', 'Theo sát lịch sinh hoạt'],
+        ['17:30–18:30', 'Luyện đề', 'Địa Lý', 'Làm câu hỏi trắc nghiệm & tự luận kết hợp + chữa lỗi sai', 'Săn điểm trên 9,0 ngày 17/12'],
+        ['18:30–18:45', 'Nghỉ ngơi', '—', 'Ăn tối nhẹ & thư giãn', 'Giảm căng thẳng'],
+        ['18:45–19:45', 'Học tập', 'Toán', 'Luyện tự luận & trắc nghiệm: Hệ thức lượng trong tam giác + vectơ', 'Trình bày mạch lạc, chuẩn bước'],
+        ['19:45–20:30', 'Học tập', 'Vật Lý', 'Luyện bài tập trắc nghiệm & tự luận kết hợp theo đề cương', 'Giảm sai sót phần tính toán'],
+        ['20:30–20:45', 'Nghỉ ngơi', '—', 'Giải trí ngắn', 'Giữ tinh thần thoải mái'],
+        ['20:45–21:30', 'Học tập', 'Hóa Học', 'Luyện phương trình & bài tập kết hợp theo đề cương', 'Làm chuẩn xác, không nhầm số liệu'],
+        ['21:30–22:15', 'Học tập', 'Ngữ Văn', 'Luyện viết đoạn/bài bám sát đề cương HK1', 'Đạt mục tiêu từ 7,5 trở lên'],
+        ['22:15–22:45', 'Dự phòng & tổng kết', 'Các môn', 'Bù phần chưa xong + ghi chép lỗi sai', 'Không để dồn việc'],
+        ['22:45–23:15', 'Nghỉ ngơi & ngủ', '—', 'Vệ sinh cá nhân, đi ngủ', 'Giữ sức bền mùa thi']
+      ]),
+      '2026-12-15': buildRows('2026-12-15', 'Thứ Ba – 15/12/2026 (Dàn đều toàn bộ môn & luyện dạng kết hợp)', [
+        ['04:30–05:15', 'Ôn tập', 'Địa Lý', 'Ôn lại các câu sai & nội dung dễ nhầm của đề cương', 'Chắc chắn điểm phần thi 17/12'],
+        ['05:15–05:25', 'Nghỉ ngơi', '—', 'Vươn vai, uống nước', 'Khởi động nhẹ nhàng'],
+        ['05:25–06:00', 'Học tập', 'Tiếng Anh', 'Ôn verb tense, verb bare/to-inf/gerund & past simple/continuous (while/when)', 'Làm chắc nhóm câu ngữ pháp & tự luận'],
+        ['06:00–11:00', 'Lịch cố định', '—', 'Đi học, học chính khóa trên lớp', 'Hoàn thành tốt giờ trên lớp'],
+        ['11:00–11:15', 'Nghỉ ngơi', '—', 'Ngủ trưa ngắn (15 phút)', 'Phục hồi năng lượng'],
+        ['11:15–11:55', 'Học tập', 'Ngữ Văn', 'Rà soát dẫn chứng, luận điểm & cách triển khai bài kết hợp', 'Viết đủ ý, đúng trọng tâm'],
+        ['11:55–12:30', 'Ăn trưa & thư giãn', '—', 'Ăn trưa, nghỉ mắt', 'Thư giãn buổi trưa'],
+        ['12:30–17:30', 'Lịch cố định', '—', 'Học trên lớp / di chuyển / nghỉ giải lao', 'Giữ nhịp ổn định'],
+        ['17:30–18:30', 'Luyện đề', 'Toán', 'Luyện bài tập vectơ trong mặt phẳng tọa độ + trắc nghiệm trải đều các bài', 'Tăng tốc độ & độ chính xác'],
+        ['18:30–18:45', 'Nghỉ ngơi', '—', 'Ăn tối nhẹ & thư giãn', 'Nghỉ ngơi ngắn'],
+        ['18:45–19:35', 'Học tập', 'Tiếng Anh', 'Luyện sentence arrangement (18–20), guided cloze & reading comprehension', 'Làm quen nhịp đề 50 câu'],
+        ['19:35–20:20', 'Học tập', 'Lịch Sử', 'Luyện câu hỏi trắc nghiệm & tự luận kết hợp theo đề cương', 'Nắm chắc chi tiết & phân tích'],
+        ['20:20–20:35', 'Nghỉ ngơi', '—', 'Giải trí ngắn', 'Giảm tải đầu óc'],
+        ['20:35–21:20', 'Học tập', 'Vật Lý', 'Ôn phần lý thuyết dễ sai + luyện đề kết hợp', 'Củng cố mục tiêu trên 9,0'],
+        ['21:20–22:05', 'Học tập', 'Hóa Học', 'Luyện bài tập tổng hợp & chữa lỗi sai theo đề cương', 'Nâng độ chuẩn xác khi làm bài'],
+        ['22:05–22:35', 'Dự phòng & tổng kết', 'Các môn', 'Bù phần chưa xong + ôn nhanh công thức/từ vựng', 'Chốt ngày hiệu quả'],
+        ['22:35–23:15', 'Nghỉ ngơi & ngủ', '—', 'Vệ sinh cá nhân, đi ngủ', 'Đảm bảo tỉnh táo cho ngày tiếp theo']
+      ]),
+      '2026-12-16': buildRows('2026-12-16', 'Thứ Tư – 16/12/2026 (Tổng chốt Địa Lý trước giờ G + giữ đều 6 môn)', [
+        ['04:30–05:15', 'Tổng ôn', 'Địa Lý', 'Rà toàn bộ sườn ý đề cương, biểu đồ & câu hỏi vận dụng', 'Sẵn sàng 100% cho chiều 17/12'],
+        ['05:15–05:25', 'Nghỉ ngơi', '—', 'Vươn vai, uống nước', 'Tỉnh táo đầu ngày'],
+        ['05:25–06:00', 'Học tập', 'Tiếng Anh', 'Luyện word form 10 từ gốc & câu transformation (câu 44–50)', 'Ăn trọn 2 điểm phần tự luận'],
+        ['06:00–11:00', 'Lịch cố định', '—', 'Đi học, học chính khóa trên lớp', 'Hoàn thành giờ học ở trường'],
+        ['11:00–11:15', 'Nghỉ ngơi', '—', 'Ngủ trưa ngắn (15 phút)', 'Nạp lại năng lượng'],
+        ['11:15–11:55', 'Ôn tập', 'Địa Lý', 'Xem nhanh sổ lỗi sai & các mẹo trình bày tự luận Địa Lý', 'Không mất điểm oan'],
+        ['11:55–12:30', 'Ăn trưa & thư giãn', '—', 'Ăn trưa, nghỉ ngơi nhẹ', 'Thư giãn buổi trưa'],
+        ['12:30–17:30', 'Lịch cố định', '—', 'Học trên lớp / di chuyển / nghỉ giải lao', 'Giữ nhịp sinh hoạt'],
+        ['17:30–18:30', 'Luyện đề', 'Toán', 'Làm đề thử 90 phút rút gọn (28 TN + 3 TL) + bấm giờ', 'Rèn phân bổ thời gian làm bài'],
+        ['18:30–18:45', 'Nghỉ ngơi', '—', 'Ăn tối nhẹ & giải lao', 'Giảm căng thẳng'],
+        ['18:45–19:30', 'Học tập', 'Ngữ Văn', 'Luyện phần đọc hiểu & viết đoạn theo cấu trúc đề cương', 'Chắc tay kỹ năng làm bài'],
+        ['19:30–20:15', 'Học tập', 'Lịch Sử', 'Tổng hợp bảng so sánh sự kiện & câu hỏi tự luận trọng tâm', 'Viết ngắn gọn, đủ ý ăn điểm'],
+        ['20:15–20:30', 'Nghỉ ngơi', '—', 'Giải trí ngắn', 'Tránh quá tải'],
+        ['20:30–21:15', 'Học tập', 'Vật Lý', 'Luyện đề 45 phút kết hợp (TN + TL) theo đề cương', 'Kiểm soát tốc độ & sai số'],
+        ['21:15–22:00', 'Học tập', 'Hóa Học', 'Luyện đề 45 phút kết hợp (TN + TL) theo đề cương', 'Hoàn thiện phản xạ giải bài'],
+        ['22:00–22:35', 'Tổng ôn nhẹ', 'Địa Lý', 'Đọc lướt lại sơ đồ tư duy Địa Lý trước khi ngủ', 'Không học nhồi khuya'],
+        ['22:35–23:15', 'Nghỉ ngơi & ngủ', '—', 'Vệ sinh cá nhân, đi ngủ sớm', 'Giữ đầu óc sáng suốt mai thi']
+      ]),
+      '2026-12-17': buildRows('2026-12-17', 'Thứ Năm – 17/12/2026 (THI ĐỊA LÝ TIẾT 4 CHIỀU + chuyển lực sang 6 môn)', [
+        ['04:30–05:10', 'Ôn nhẹ', 'Địa Lý', 'Nhẩm lại các ý chốt & công thức tính toán địa lý cơ bản', 'Giữ phong độ ổn định'],
+        ['05:10–05:20', 'Nghỉ ngơi', '—', 'Vươn vai, uống nước', 'Khởi động nhẹ'],
+        ['05:20–06:00', 'Học tập', 'Tiếng Anh', 'Luyện listening (câu 1–5) & đọc hiểu (câu 27–34) Unit 3–5', 'Tăng phản xạ nghe và tìm ý'],
+        ['06:00–11:00', 'Lịch cố định', '—', 'Đi học, học chính khóa trên lớp', 'Giữ tinh thần thoải mái'],
+        ['11:00–11:15', 'Nghỉ ngơi', '—', 'Ngủ trưa ngắn (15 phút)', 'Tỉnh táo trước giờ thi chiều'],
+        ['11:15–11:55', 'Thư giãn & rà đồ', 'Địa Lý', 'Kiểm tra bút, thước, máy tính, Atlat (nếu được mang)', 'Tâm lý vững vàng trước giờ thi'],
+        ['11:55–12:30', 'Ăn trưa & nghỉ', '—', 'Ăn trưa vừa đủ, không ăn quá no', 'Sẵn sàng vào phòng thi'],
+        ['12:30–17:30', 'THI CHÍNH THỨC', 'Địa Lý', 'Thi môn Địa Lý (Tiết 4 chiều) + di chuyển về nhà', 'Hoàn thành mục tiêu trên 9,0'],
+        ['17:30–18:30', 'Học tập', 'Ngữ Văn', 'Hệ thống toàn bộ tác phẩm/chuyên đề trọng tâm thi 21/12', 'Dồn lực cho cụm thi đầu tuần'],
+        ['18:30–18:45', 'Nghỉ ngơi', '—', 'Ăn tối & thư giãn', 'Phục hồi sau buổi thi'],
+        ['18:45–19:45', 'Học tập', 'Lịch Sử', 'Ôn sâu toàn bộ đề cương Sử thi 21/12 (trắc nghiệm + tự luận)', 'Nắm chắc 100% kiến thức cốt lõi'],
+        ['19:45–20:30', 'Học tập', 'Toán', 'Chữa kỹ các lỗi sai từ đề luyện hôm trước + luyện 3 bài tự luận', 'Khắc phục triệt để điểm yếu'],
+        ['20:30–20:45', 'Nghỉ ngơi', '—', 'Giải lao ngắn', 'Giữ nhịp tập trung'],
+        ['20:45–21:30', 'Học tập', 'Vật Lý', 'Ôn chuyên sâu các dạng bài khó trong đề cương HK1', 'Vững vàng dạng vận dụng'],
+        ['21:30–22:15', 'Học tập', 'Hóa Học', 'Ôn chuyên sâu các dạng bài tính toán & nhận biết HK1', 'Giải nhanh và chính xác'],
+        ['22:15–22:45', 'Dự phòng & tổng kết', 'Các môn', 'Bù phần chưa xong + lên danh sách việc ngày mai', 'Kiểm soát tiến độ'],
+        ['22:45–23:15', 'Nghỉ ngơi & ngủ', '—', 'Vệ sinh cá nhân, đi ngủ', 'Nghỉ ngơi hợp lý']
+      ]),
+      '2026-12-18': buildRows('2026-12-18', 'Thứ Sáu – 18/12/2026 (Rảnh tối từ 18:30 – Giữ nhịp Văn, Sử, Toán, Anh, Lý, Hóa)', [
+        ['04:30–05:15', 'Ôn tập', 'Lịch Sử', 'Active recall các mốc thời gian, nguyên nhân, kết quả, ý nghĩa', 'Nhớ sâu, không lẫn lộn sự kiện'],
+        ['05:15–05:25', 'Nghỉ ngơi', '—', 'Vươn vai, uống nước', 'Tỉnh táo sáng sớm'],
+        ['05:25–06:00', 'Học tập', 'Tiếng Anh', 'Ôn tổng hợp collocation, preposition & guided cloze test', 'Giảm sai sót câu đục lỗ'],
+        ['06:00–11:00', 'Lịch cố định', '—', 'Đi học, học chính khóa trên lớp', 'Hoàn thành tốt giờ trên lớp'],
+        ['11:00–11:15', 'Nghỉ ngơi', '—', 'Ngủ trưa ngắn (15 phút)', 'Nạp năng lượng'],
+        ['11:15–11:55', 'Học tập', 'Ngữ Văn', 'Lập dàn ý chi tiết các đề mở/nghị luận theo đề cương', 'Có sẵn khung bài chuẩn'],
+        ['11:55–12:30', 'Ăn trưa & thư giãn', '—', 'Ăn trưa, nghỉ ngơi', 'Thư giãn buổi trưa'],
+        ['12:30–18:30', 'Lịch cố định', '—', 'Học trên lớp / hoạt động chiều T6 / di chuyển về nhà', 'Theo đúng lịch Thứ Sáu'],
+        ['18:30–19:30', 'Luyện đề', 'Toán', 'Luyện 28 câu trắc nghiệm trải đều C1–C5 (hết Bài 13) + bấm giờ', 'Tối ưu tốc độ phần trắc nghiệm'],
+        ['19:30–19:45', 'Nghỉ ngơi', '—', 'Ăn tối nhẹ & thư giãn', 'Giải lao ngắn'],
+        ['19:45–20:35', 'Học tập', 'Ngữ Văn', 'Luyện viết hoàn chỉnh 1 đề kết hợp (Đọc hiểu + Viết)', 'Căn chuẩn 90 phút làm bài'],
+        ['20:35–21:20', 'Học tập', 'Vật Lý', 'Hệ thống toàn bộ công thức & làm bài tập tự luận trình bày chuẩn', 'Tránh mất điểm trình bày'],
+        ['21:20–21:35', 'Nghỉ ngơi', '—', 'Giải trí ngắn', 'Giảm tải đầu óc'],
+        ['21:35–22:20', 'Học tập', 'Hóa Học', 'Luyện chuỗi phản ứng & bài toán tổng hợp HK1', 'Nắm chắc phương pháp giải'],
+        ['22:20–22:50', 'Dự phòng & tổng kết', 'Các môn', 'Bù phần chưa xong + rà soát lỗi sai', 'Giữ tiến độ đều'],
+        ['22:50–23:20', 'Nghỉ ngơi & ngủ', '—', 'Vệ sinh cá nhân, đi ngủ', 'Nghỉ ngơi chuẩn bị cuối tuần']
+      ]),
+      '2026-12-19': buildRows('2026-12-19', 'Thứ Bảy – 19/12/2026 (Rảnh cả ngày – Tổng luyện đề & lấp lỗ hổng)', [
+        ['05:00–06:00', 'Ôn tập', 'Lịch Sử', 'Tổng rà soát đề cương Sử + luyện câu hỏi trắc nghiệm & tự luận', 'Sẵn sàng chạm mốc trên 9,0'],
+        ['06:00–06:30', 'Nghỉ ngơi', '—', 'Vệ sinh cá nhân, ăn sáng nhẹ', 'Khởi đầu ngày cuối tuần'],
+        ['06:30–08:00', 'Luyện đề', 'Toán', 'Thi thử trọn vẹn đề 90 phút (28 TN + 3 TL) + tự chấm điểm', 'Đánh giá năng lực thực tế'],
+        ['08:00–08:20', 'Nghỉ ngơi', '—', 'Giải lao, đi lại, nghe nhạc', 'Phục hồi sau đề Toán'],
+        ['08:20–09:30', 'Luyện đề', 'Tiếng Anh', 'Thi thử trọn vẹn đề 60 phút (50 câu: 40 TN + 10 TL) + chữa lỗi', 'Kiểm soát thời gian 60 phút'],
+        ['09:30–09:50', 'Nghỉ ngơi', '—', 'Thư giãn mắt, uống nước', 'Tránh mỏi mắt'],
+        ['09:50–11:15', 'Luyện đề', 'Ngữ Văn', 'Thi thử đề 90 phút kết hợp theo đúng cấu trúc đề cương', 'Rèn phân bổ thời gian viết'],
+        ['11:15–12:30', 'Nghỉ trưa', '—', 'Ăn trưa & ngủ trưa (15 phút)', 'Nghỉ ngơi giữa ngày'],
+        ['12:30–14:00', 'Luyện đề', 'Vật Lý', 'Thi thử đề 45 phút kết hợp + chữa kỹ từng câu sai', 'Khắc phục lỗ hổng Lý'],
+        ['14:00–14:20', 'Nghỉ ngơi', '—', 'Giải lao ngắn', 'Giữ độ tỉnh táo'],
+        ['14:20–15:50', 'Luyện đề', 'Hóa Học', 'Thi thử đề 45 phút kết hợp + chữa kỹ từng câu sai', 'Khắc phục lỗ hổng Hóa'],
+        ['15:50–17:30', 'Giải trí & nghỉ ngơi', '—', 'Nghỉ chiều, vận động nhẹ, giải trí cá nhân', 'Tái tạo năng lượng toàn diện'],
+        ['17:30–19:00', 'Ăn tối & sinh hoạt', '—', 'Ăn tối, tắm rửa, thư giãn', 'Giữ cân bằng tâm lý'],
+        ['19:00–20:15', 'Chữa lỗi sâu', 'Toán & Anh', 'Làm lại các câu sai trong 2 đề thi thử buổi sáng', 'Không lặp lại lỗi cũ'],
+        ['20:15–20:30', 'Nghỉ ngơi', '—', 'Giải lao ngắn', 'Thư giãn nhẹ'],
+        ['20:30–21:45', 'Ôn tập', 'Lịch Sử & Ngữ Văn', 'Chốt ý trọng tâm Văn – Sử cho thứ Hai 21/12', 'Nắm chắc sườn bài'],
+        ['21:45–22:30', 'Dự phòng', 'Các môn', 'Xử lý phần còn tồn đọng trong tuần', 'Hoàn thành mục tiêu tuần'],
+        ['22:30–23:15', 'Nghỉ ngơi & ngủ', '—', 'Vệ sinh cá nhân, đi ngủ', 'Ngủ đủ giấc']
+      ]),
+      '2026-12-20': buildRows('2026-12-20', 'Chủ nhật – 20/12/2026 (Chốt hạ Văn – Sử cho ngày mai + duy trì Toán, Anh, Lý, Hóa)', [
+        ['05:00–06:00', 'Tổng ôn', 'Lịch Sử', 'Ôn trọn bộ câu hỏi tự luận & các mốc trắc nghiệm hay nhầm', 'Thuộc chắc, trình bày mạch lạc'],
+        ['06:00–06:40', 'Nghỉ ngơi', '—', 'Ăn sáng, thư giãn đầu ngày', 'Tinh thần thoải mái'],
+        ['06:40–08:10', 'Tổng ôn', 'Ngữ Văn', 'Rà soát dàn ý, mở bài – kết bài mẫu, kỹ năng đọc hiểu', 'Tự tin đạt từ 7,5 trở lên'],
+        ['08:10–08:30', 'Nghỉ ngơi', '—', 'Giải lao ngắn', 'Giữ đầu óc nhẹ nhàng'],
+        ['08:30–09:45', 'Ôn tập', 'Toán', 'Luyện chuyên sâu 3 dạng tự luận (Hệ thức lượng, tích vectơ, tọa độ)', 'Ăn trọn 3 điểm tự luận'],
+        ['09:45–10:05', 'Nghỉ ngơi', '—', 'Thư giãn ngắn', 'Tránh căng thẳng'],
+        ['10:05–11:15', 'Ôn tập', 'Tiếng Anh', 'Ôn kỹ 10 từ word form, cấu trúc viết lại câu & listening', 'Giữ phản xạ ngôn ngữ'],
+        ['11:15–12:30', 'Nghỉ trưa', '—', 'Ăn trưa & ngủ trưa (15 phút)', 'Phục hồi sức lực'],
+        ['12:30–13:45', 'Ôn tập', 'Vật Lý', 'Rà soát công thức, đơn vị đo & các bài tập điển hình', 'Chắc tay phần tính toán'],
+        ['13:45–14:05', 'Nghỉ ngơi', '—', 'Giải lao ngắn', 'Thư giãn'],
+        ['14:05–15:20', 'Ôn tập', 'Hóa Học', 'Rà soát phương trình hóa học, hóa trị, tính chất & bài toán cơ bản', 'Không sai sót kiến thức nền'],
+        ['15:20–17:30', 'Giải trí & nghỉ ngơi', '—', 'Nghỉ ngơi, đi dạo, giải trí', 'Giảm áp lực trước ngày thi'],
+        ['17:30–19:00', 'Ăn tối & sinh hoạt', '—', 'Ăn tối, chuẩn bị đồ dùng thi ngày mai', 'Chuẩn bị chu đáo'],
+        ['19:00–20:15', 'Tổng ôn nhẹ', 'Ngữ Văn', 'Đọc lại sổ tay dẫn chứng & cấu trúc đoạn văn/bài văn', 'Nhớ tự nhiên, không học vẹt'],
+        ['20:15–20:30', 'Nghỉ ngơi', '—', 'Giải lao ngắn', 'Thư giãn'],
+        ['20:30–21:30', 'Tổng ôn nhẹ', 'Lịch Sử', 'Tóm tắt nhanh các giai đoạn lịch sử theo sơ đồ tư duy', 'Hệ thống hóa lần cuối'],
+        ['21:30–22:15', 'Dự phòng & thư giãn', '—', 'Kiểm tra lại thẻ học sinh, bút viết, chuẩn bị tâm lý', 'An tâm trước giờ G'],
+        ['22:15–23:00', 'Nghỉ ngơi & ngủ', '—', 'Đi ngủ sớm giữ sức', 'Sẵn sàng cho chiều 21/12']
+      ]),
+      '2026-12-21': buildRows('2026-12-21', 'Thứ Hai – 21/12/2026 (Thi Văn 13:15–14:45 & Lịch Sử 15:15–16:00)', [
+        ['05:30–11:00', 'Nghỉ ngơi & ôn nhẹ', 'Văn & Sử', 'Dậy thoải mái, ăn sáng, đọc lướt sườn ý/mốc chính (không học căng)', 'Giữ tinh thần nhẹ nhàng trước giờ thi'],
+        ['11:00–11:15', 'Nghỉ ngơi', '—', 'Ngủ trưa ngắn (15 phút)', 'Nạp năng lượng cho ca thi chiều'],
+        ['11:15–13:15', 'Chuẩn bị thi', '—', 'Ăn trưa vừa đủ, kiểm tra đồ dùng, di chuyển đến điểm thi', 'Vào phòng thi bình tĩnh'],
+        ['13:15–16:00', 'THI CHÍNH THỨC', 'Văn & Sử', 'Thi Ngữ Văn (13:15–14:45) & Lịch Sử (15:15–16:00)', 'Hoàn thành mục tiêu (Văn ≥ 7,5; Sử > 9,0)'],
+        ['16:00–18:30', 'Nghỉ ngơi & ăn tối', '—', 'Về nhà, tắm rửa, ăn tối, xả hơi sau 2 bài thi', 'Phục hồi thể lực & tâm lý'],
+        ['18:30–20:00', 'Luyện đề', 'Toán', 'Làm 1 đề kết hợp (28 TN + 3 TL) + chữa kỹ lỗi sai', 'Củng cố phong độ cho sáng 23/12'],
+        ['20:00–21:15', 'Luyện đề', 'Tiếng Anh', 'Luyện đề 50 câu (Unit 3–5) + rà 10 từ word form & viết lại câu', 'Tăng phản xạ làm bài 60 phút'],
+        ['21:15–22:30', 'Nghỉ ngơi & ngủ', '—', 'Thư giãn nhẹ, vệ sinh cá nhân, đi ngủ đúng giờ', 'Ngủ đủ giấc để giữ sức']
+      ]),
+      '2026-12-22': buildRows('2026-12-22', 'Thứ Ba – 22/12/2026 (Không có lịch thi – Nghỉ buổi sáng & tập trung Toán – Anh)', [
+        ['06:30–11:00', 'Nghỉ ngơi', '—', 'Dậy muộn hơn ngày thường, ăn sáng, nghỉ ngơi/thư giãn thoải mái', 'Bù sức & giải tỏa căng thẳng'],
+        ['11:00–11:15', 'Nghỉ ngơi', '—', 'Ngủ trưa ngắn (15 phút)', 'Giữ đầu óc tỉnh táo'],
+        ['11:15–17:30', 'Nghỉ & tự do', '—', 'Ăn trưa, thư giãn chiều, chuẩn bị tinh thần cho phiên học tối', 'Tránh học dàn trải cả ngày'],
+        ['17:30–19:15', 'Tổng ôn', 'Toán', 'Rà công thức C1–C5 (hết Bài 13), chữa sổ lỗi sai & 3 dạng tự luận', 'Sẵn sàng đạt điểm > 9,0'],
+        ['19:15–19:30', 'Nghỉ ngơi', '—', 'Ăn tối nhẹ & giải lao', 'Giảm tải giữa 2 phiên học'],
+        ['19:30–21:00', 'Tổng ôn', 'Tiếng Anh', 'Ôn kỹ từ vựng/collocation, cloze/reading & tự luận (câu 41–50)', 'Sẵn sàng đạt điểm > 9,0'],
+        ['21:00–21:30', 'Chuẩn bị đồ thi', 'Toán & Anh', 'Chuẩn bị máy tính, dụng cụ thi, kiểm tra lại giờ thi sáng mai', 'Không học nhồi khuya'],
+        ['21:30–22:30', 'Nghỉ ngơi & ngủ', '—', 'Thư giãn, đi ngủ sớm', 'Ngủ sâu để sáng 23/12 bật chế độ tốt nhất']
+      ]),
+      '2026-12-23': buildRows('2026-12-23', 'Thứ Tư – 23/12/2026 (Thi Toán 07:30–09:00 & Tiếng Anh 09:30–10:30)', [
+        ['05:00–05:45', 'Ôn nhẹ', 'Toán & Anh', 'Đọc lướt sổ công thức Toán + bảng word form/cấu trúc Tiếng Anh', 'Khởi động nhẹ, không nhồi kiến thức mới'],
+        ['05:45–07:30', 'Chuẩn bị thi', '—', 'Ăn sáng, kiểm tra dụng cụ, đến phòng thi', 'Tâm lý vững vàng trước ca thi'],
+        ['07:30–10:30', 'THI CHÍNH THỨC', 'Toán & Anh', 'Thi Toán (07:30–09:00) & Tiếng Anh (09:30–10:30)', 'Hoàn thành mục tiêu > 9,0 cả 2 môn'],
+        ['10:30–18:00', 'Nghỉ ngơi & ăn trưa', '—', 'Nghỉ ngơi sau 2 ca thi sáng, ăn trưa, ngủ bù đủ giấc', 'Phục hồi năng lượng sau cao điểm thi'],
+        ['18:00–19:30', 'Tổng ôn', 'Vật Lý', 'Hệ thống công thức, lý thuyết dễ sai & giải đề kết hợp 45 phút', 'Chốt chắc kiến thức cho sáng 24/12'],
+        ['19:30–19:45', 'Nghỉ ngơi', '—', 'Ăn tối nhẹ & giải lao', 'Giữ độ tỉnh táo'],
+        ['19:45–21:15', 'Tổng ôn', 'Hóa Học', 'Hệ thống tính chất, phương trình & giải đề kết hợp 45 phút', 'Chốt chắc kiến thức cho sáng 24/12'],
+        ['21:15–22:30', 'Chữa lỗi & ngủ', 'Lý & Hóa', 'Xem nhanh lỗi sai thường gặp, chuẩn bị đồ thi, đi ngủ sớm', 'Sẵn sàng cho ngày thi cuối']
+      ]),
+      '2026-12-24': buildRows('2026-12-24', 'Thứ Năm – 24/12/2026 (Thi Vật Lý 09:30–10:15 & Hóa Học 10:30–11:15)', [
+        ['05:30–06:15', 'Ôn nhẹ', 'Lý & Hóa', 'Nhẩm lại công thức Vật Lý & phản ứng/tính toán Hóa Học trọng tâm', 'Giữ đầu óc sáng suốt trước ca thi'],
+        ['06:15–09:30', 'Chuẩn bị thi', '—', 'Ăn sáng, nghỉ ngơi nhẹ, chuẩn bị vào phòng thi', 'Sẵn sàng về đích'],
+        ['09:30–11:15', 'THI CHÍNH THỨC', 'Lý & Hóa', 'Thi Vật Lý (09:30–10:15) & Hóa Học (10:30–11:15)', 'Hoàn thành mục tiêu > 9,0 cả 2 môn'],
+        ['11:15 trở đi', 'Nghỉ ngơi', '—', 'Ăn trưa, nghỉ ngơi, xả hơi sau khi xong lịch thi', 'Phục hồi sức khỏe & tinh thần']
+      ])
+    };
+
+    const DATE_KEYS = Object.keys(INITIAL_DAYS);
+
+    function getGreeting() {
+      const h = new Date().getHours();
+      if (h < 12) return 'GOOD MORNING!';
+      if (h < 18) return 'GOOD AFTERNOON!';
+      return 'GOOD EVENING!';
+    }
+
+    function calcCountdown(selectedDateStr) {
+      const base = new Date(selectedDateStr + 'T00:00:00');
+      for (const m of EXAM_MILESTONES) {
+        const target = new Date(m.date + 'T00:00:00');
+        const diff = Math.round((target - base) / (1000 * 60 * 60 * 24));
+        if (diff >= 0) {
+          return { daysLeft: diff, label: m.label };
+        }
+      }
+      return { daysLeft: 0, label: 'Đã hoàn tất lịch thi HK1' };
+    }
+
+    function playBeep() {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(880, ctx.currentTime);
+        gain.gain.setValueAtTime(0.15, ctx.currentTime);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.35);
+      } catch (_) {}
+    }
+
+    function App() {
+      const [daysMap, setDaysMap] = useState(() => {
+        try {
+          const saved = localStorage.getItem(STORAGE_KEY);
+          if (saved) {
+            const parsed = JSON.parse(saved);
+            if (parsed && parsed['2026-12-13']) return parsed;
+          }
+        } catch (_) {}
+        return INITIAL_DAYS;
+      });
+
+      const [selectedDate, setSelectedDate] = useState('2026-12-13');
+      const [filterCat, setFilterCat] = useState('ALL');
+      const [newBlock, setNewBlock] = useState({
+        time: '23:30–24:00',
+        activity: 'Tự học',
+        subject: 'Tiếng Anh',
+        content: '',
+        goal: '',
+        category: 'study'
+      });
+      const [editingBlockId, setEditingBlockId] = useState(null);
+      const [editDraft, setEditDraft] = useState({});
+
+      // Task states
+      const [newTask, setNewTask] = useState({
+        title: '',
+        subject: 'Toán',
+        priority: 'High',
+        estimatedMin: 45,
+        dueTime: '22:00'
+      });
+      const [sortByPriority, setSortByPriority] = useState(true);
+
+      // Pomodoro states (real-time timestamp based)
+      const [durations, setDurations] = useState({ focus: 25, short: 5, long: 15 });
+      const [mode, setMode] = useState('focus'); // focus | short | long
+      const [remainingSec, setRemainingSec] = useState(25 * 60);
+      const [running, setRunning] = useState(false);
+      const [endAtMs, setEndAtMs] = useState(null);
+      const [activeTaskLabel, setActiveTaskLabel] = useState('Ôn tập Địa Lý – Đề cương HK1');
+
+      // AI Assistant state
+      const [aiPrompt, setAiPrompt] = useState('');
+      const [aiProposal, setAiProposal] = useState(null);
+
+      // Settings modal
+      const [showSettings, setShowSettings] = useState(false);
+
+      useEffect(() => {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(daysMap));
+        } catch (_) {}
+      }, [daysMap]);
+
+      useEffect(() => {
+        if (window.lucide) window.lucide.createIcons();
+      });
+
+      // Real-time Pomodoro ticker
+      useEffect(() => {
+        if (!running || !endAtMs) return;
+        const interval = setInterval(() => {
+          const left = Math.max(0, Math.round((endAtMs - Date.now()) / 1000));
+          setRemainingSec(left);
+          if (left <= 0) {
+            setRunning(false);
+            setEndAtMs(null);
+            playBeep();
+            if (mode === 'focus') {
+              setDaysMap((prev) => {
+                const cur = prev[selectedDate];
+                const nextCount = (cur.pomodoroCount || 0) + 1;
+                const nextMin = (cur.actualStudyMin || 0) + durations.focus;
+                const nextMode = nextCount % 4 === 0 ? 'long' : 'short';
+                setMode(nextMode);
+                setRemainingSec(durations[nextMode] * 60);
+                return {
+                  ...prev,
+                  [selectedDate]: {
+                    ...cur,
+                    pomodoroCount: nextCount,
+                    actualStudyMin: nextMin
+                  }
+                };
+              });
+            } else {
+              setMode('focus');
+              setRemainingSec(durations.focus * 60);
+            }
+          }
+        }, 250);
+        return () => clearInterval(interval);
+      }, [running, endAtMs, mode, selectedDate, durations]);
+
+      const currentDay = daysMap[selectedDate] || INITIAL_DAYS['2026-12-13'];
+      const countdown = calcCountdown(selectedDate);
+
+      const updateCurrentDay = (updater) => {
+        setDaysMap((prev) => {
+          const base = prev[selectedDate] || INITIAL_DAYS[selectedDate];
+          return {
+            ...prev,
+            [selectedDate]: updater(base)
+          };
+        });
+      };
+
+      const startTimer = () => {
+        if (running) return;
+        setEndAtMs(Date.now() + remainingSec * 1000);
+        setRunning(true);
+      };
+
+      const pauseTimer = () => {
+        if (!running) return;
+        const left = Math.max(0, Math.round((endAtMs - Date.now()) / 1000));
+        setRemainingSec(left);
+        setEndAtMs(null);
+        setRunning(false);
+      };
+
+      const resetTimer = () => {
+        setRunning(false);
+        setEndAtMs(null);
+        setRemainingSec(durations[mode] * 60);
+      };
+
+      const skipTimer = () => {
+        setRunning(false);
+        setEndAtMs(null);
+        const nextMode = mode === 'focus' ? 'short' : 'focus';
+        setMode(nextMode);
+        setRemainingSec(durations[nextMode] * 60);
+      };
+
+      const handleAddBlock = (e) => {
+        e.preventDefault();
+        if (!newBlock.content.trim()) return;
+        updateCurrentDay((d) => ({
+          ...d,
+          blocks: [
+            ...d.blocks,
+            {
+              id: `custom-${Date.now()}`,
+              time: newBlock.time,
+              activity: newBlock.activity,
+              subject: newBlock.subject || 'Tự học',
+              content: newBlock.content.trim(),
+              goal: newBlock.goal.trim() || 'Hoàn thành đúng mục tiêu phiên học',
+              category: newBlock.category,
+              locked: false,
+              isCustom: true,
+              durationMin: parseTimeToMinutes(newBlock.time),
+              status: 'not_started'
+            }
+          ]
+        }));
+        setNewBlock({ ...newBlock, content: '', goal: '' });
+      };
+
+      const cycleBlockStatus = (blockId) => {
+        const order = ['not_started', 'in_progress', 'completed'];
+        updateCurrentDay((d) => {
+          let addedMin = 0;
+          const nextBlocks = d.blocks.map((b) => {
+            if (b.id !== blockId) return b;
+            const nextStatus = order[(order.indexOf(b.status) + 1) % order.length];
+            if (b.status !== 'completed' && nextStatus === 'completed' && !b.locked) {
+              addedMin += b.durationMin || 30;
+            }
+            return { ...b, status: nextStatus };
+          });
+          return {
+            ...d,
+            blocks: nextBlocks,
+            actualStudyMin: (d.actualStudyMin || 0) + addedMin
+          };
+        });
+      };
+
+      const deleteBlock = (blockId) => {
+        updateCurrentDay((d) => ({
+          ...d,
+          blocks: d.blocks.filter((b) => b.id !== blockId || b.locked === true && !b.isCustom)
+        }));
+      };
+
+      const saveEditBlock = (blockId) => {
+        updateCurrentDay((d) => ({
+          ...d,
+          blocks: d.blocks.map((b) =>
+            b.id === blockId
+              ? {
+                  ...b,
+                  time: editDraft.time ?? b.time,
+                  content: editDraft.content ?? b.content,
+                  goal: editDraft.goal ?? b.goal,
+                  durationMin: parseTimeToMinutes(editDraft.time ?? b.time)
+                }
+              : b
+          )
+        }));
+        setEditingBlockId(null);
+      };
+
+      const handleAddTask = (e) => {
+        e.preventDefault();
+        if (!newTask.title.trim()) return;
+        updateCurrentDay((d) => ({
+          ...d,
+          tasks: [
+            ...d.tasks,
+            {
+              id: `t-${Date.now()}`,
+              title: newTask.title.trim(),
+              subject: newTask.subject,
+              priority: newTask.priority,
+              estimatedMin: Number(newTask.estimatedMin) || 30,
+              dueTime: newTask.dueTime,
+              done: false
+            }
+          ]
+        }));
+        setNewTask({ ...newTask, title: '' });
+      };
+
+      const toggleTaskDone = (taskId) => {
+        updateCurrentDay((d) => ({
+          ...d,
+          tasks: d.tasks.map((t) => (t.id === taskId ? { ...t, done: !t.done } : t))
+        }));
+      };
+
+      const deleteTask = (taskId) => {
+        updateCurrentDay((d) => ({
+          ...d,
+          tasks: d.tasks.filter((t) => t.id !== taskId)
+        }));
+      };
+
+      const generateAiProposal = (e) => {
+        e.preventDefault();
+        const q = aiPrompt.trim();
+        if (!q) return;
+        const lower = q.toLowerCase();
+        const pendingTasks = currentDay.tasks.filter((t) => !t.done);
+        const flexibleBlocks = currentDay.blocks.filter((b) => !b.locked && b.status !== 'completed');
+
+        let suggestedTasks = [...pendingTasks];
+        let summary = '';
+
+        if (lower.includes('toán') || lower.includes('không hoàn thành')) {
+          suggestedTasks = [
+            {
+              id: `ai-${Date.now()}-1`,
+              title: 'Bù bài tập & chữa lỗi sai môn Toán',
+              subject: 'Toán',
+              priority: 'High',
+              estimatedMin: 45,
+              dueTime: '22:15',
+              done: false
+            },
+            ...pendingTasks
+          ];
+          summary = 'Đưa phần bù môn Toán lên mức High Priority và ưu tiên vào khung tự học linh hoạt gần nhất (không chạm giờ học/thi cố định).';
+        } else if (lower.includes('tiếng anh') || lower.includes('anh')) {
+          suggestedTasks = [
+            {
+              id: `ai-${Date.now()}-2`,
+              title: 'Ưu tiên ôn Word Form, Collocation & Đọc hiểu Tiếng Anh',
+              subject: 'Tiếng Anh',
+              priority: 'High',
+              estimatedMin: 40,
+              dueTime: '22:00',
+              done: false
+            },
+            ...pendingTasks
+          ];
+          summary = 'Tăng ưu tiên cho Tiếng Anh với phiên tập trung 40 phút và giữ nguyên lịch cố định trên lớp/thi.';
+        } else if (lower.includes('2 tiếng')) {
+          summary = `Với quỹ 120 phút còn lại, đề xuất chia 2 phiên học trọng tâm (45p + 45p) và 2 lần nghỉ ngắn (15p + 15p) trên ${flexibleBlocks.length} khung giờ có thể điều chỉnh.`;
+        } else if (lower.includes('nghỉ 30 phút')) {
+          summary = 'Thêm khối Nghỉ ngơi 30 phút để hồi phục năng lượng và dời phần tự học linh hoạt kế tiếp lùi sau 30 phút.';
+        } else {
+          summary = `Đã rà soát ${pendingTasks.length} nhiệm vụ chưa xong và ${flexibleBlocks.length} khung giờ linh hoạt của ngày ${selectedDate}. Sắp xếp lại theo mức ưu tiên High → Medium → Low.`;
+        }
+
+        setAiProposal({
+          prompt: q,
+          summary,
+          tasks: suggestedTasks.slice(0, 6)
+        });
+      };
+
+      const applyAiProposal = () => {
+        if (!aiProposal) return;
+        updateCurrentDay((d) => ({
+          ...d,
+          tasks: aiProposal.tasks
+        }));
+        setAiProposal(null);
+        setAiPrompt('');
+      };
+
+      // Analytics calculations from real data only
+      const plannedStudyMin = useMemo(() => {
+        return currentDay.blocks
+          .filter((b) => b.category === 'study' || b.category === 'practice')
+          .reduce((acc, b) => acc + (b.durationMin || 0), 0);
+      }, [currentDay]);
+
+      const completedTasksCount = currentDay.tasks.filter((t) => t.done).length;
+      const totalTasksCount = currentDay.tasks.length;
+      const taskRate = totalTasksCount > 0 ? Math.round((completedTasksCount / totalTasksCount) * 100) : 0;
+
+      const weeklySeries = useMemo(() => {
+        return DATE_KEYS.slice(0, 7).map((k) => {
+          const item = daysMap[k] || INITIAL_DAYS[k];
+          const plannedH = Number(
+            (
+              item.blocks
+                .filter((b) => b.category === 'study' || b.category === 'practice')
+                .reduce((s, b) => s + (b.durationMin || 0), 0) / 60
+            ).toFixed(1)
+          );
+          const actualH = Number(((item.actualStudyMin || 0) / 60).toFixed(1));
+          return {
+            date: k,
+            shortLabel: k.slice(8, 10) + '/' + k.slice(5, 7),
+            plannedH,
+            actualH
+          };
+        });
+      }, [daysMap]);
+
+      const subjectStats = useMemo(() => {
+        const map = {};
+        currentDay.blocks.forEach((b) => {
+          if (!b.subject || b.subject === '—') return;
+          if (!map[b.subject]) map[b.subject] = { planned: 0, completed: 0 };
+          map[b.subject].planned += b.durationMin || 0;
+          if (b.status === 'completed') map[b.subject].completed += b.durationMin || 0;
+        });
+        return Object.entries(map).sort((a, b) => b[1].planned - a[1].planned);
+      }, [currentDay]);
+
+      const filteredBlocks = useMemo(() => {
+        if (filterCat === 'ALL') return currentDay.blocks;
+        return currentDay.blocks.filter((b) => b.category === filterCat);
+      }, [currentDay, filterCat]);
+
+      const sortedTasks = useMemo(() => {
+        if (!sortByPriority) return currentDay.tasks;
+        const rank = { High: 1, Medium: 2, Low: 3 };
+        return [...currentDay.tasks].sort((a, b) => (rank[a.priority] || 9) - (rank[b.priority] || 9));
+      }, [currentDay, sortByPriority]);
+
+      const mins = String(Math.floor(remainingSec / 60)).padStart(2, '0');
+      const secs = String(remainingSec % 60).padStart(2, '0');
+      const totalModeSec = Math.max(1, durations[mode] * 60);
+      const progressPct = Math.min(100, Math.max(0, Math.round(((totalModeSec - remainingSec) / totalModeSec) * 100)));
+
+      const resetAllToOriginal = () => {
+        setDaysMap(INITIAL_DAYS);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(INITIAL_DAYS));
+        setShowSettings(false);
+      };
+
+      const exportJson = () => {
+        const blob = new Blob([JSON.stringify(daysMap, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `study-flow-backup-${selectedDate}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+      };
+
+      return (
+        <div className="min-h-screen bg-cream text-ink pb-10">
+          <div className="max-w-[1440px] mx-auto px-4 sm:px-6 pt-4 space-y-5">
+            {/* KHU VỰC 1 – HEADER */}
+            <header className="soft-card p-5 sm:p-6">
+              <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+                <div>
+                  <div className="flex items-center gap-2.5 flex-wrap">
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blush text-[#B95272] text-xs font-semibold tracking-wide">
+                      STUDY FLOW · PERSONAL EXAM DASHBOARD
+                    </span>
+                    <span className="text-xs text-muted bg-cream px-3 py-1 rounded-full border border-hairline">
+                      iPad 11" (2360×1640 · 4:3)
+                    </span>
+                  </div>
+                  <h1 className="text-2xl sm:text-3xl font-bold tracking-tight mt-2">
+                    {getGreeting()} <span className="font-normal text-muted text-lg sm:text-xl">Ready to make today productive?</span>
+                  </h1>
+                  <p className="text-sm font-medium text-ink/90 mt-1">{currentDay.dayLabel}</p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="bg-lavender/80 border border-lavenderDark/25 rounded-2xl px-4 py-2.5">
+                    <div className="text-[11px] uppercase tracking-wider text-lavenderDark font-semibold">
+                      Your next exam: Countdown
+                    </div>
+                    <div className="text-lg font-bold text-ink">
+                      {countdown.daysLeft === 0 ? 'Hôm nay thi!' : `Còn ${countdown.daysLeft} ngày`} · <span className="text-sm font-medium">{countdown.label}</span>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowSettings(true)}
+                    className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-cream hover:bg-blush/60 border border-hairline text-sm font-medium flex items-center gap-2 transition"
+                  >
+                    <i data-lucide="settings" className="w-4 h-4"></i>
+                    Cài đặt & Dữ liệu
+                  </button>
+                </div>
+              </div>
+
+              {/* Dynamic Daily Switcher (13/12 - 24/12/2026) */}
+              <div className="mt-5 pt-4 border-t border-hairline">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-xs font-semibold text-muted uppercase tracking-wider">
+                    Chuyển đổi Dashboard theo ngày (13/12 – 24/12/2026)
+                  </span>
+                  <span className="text-xs text-mintDark font-medium">Mỗi ngày lưu dữ liệu độc lập</span>
+                </div>
+                <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+                  {DATE_KEYS.map((dk) => {
+                    const active = dk === selectedDate;
+                    const shortD = dk.slice(8, 10) + '/' + dk.slice(5, 7);
+                    const hasExam = EXAM_MILESTONES.some((m) => m.date === dk);
+                    return (
+                      <button
+                        key={dk}
+                        type="button"
+                        onClick={() => setSelectedDate(dk)}
+                        className={`min-h-[44px] px-3.5 py-2 rounded-2xl text-xs sm:text-sm font-semibold whitespace-nowrap border transition flex items-center gap-1.5 ${
+                          active
+                            ? 'bg-blushDark text-white border-blushDark shadow-sm'
+                            : 'bg-cream text-ink border-hairline hover:bg-blush/50'
+                        }`}
+                      >
+                        <span>{shortD}</span>
+                        {hasExam && (
+                          <span className={`w-2 h-2 rounded-full ${active ? 'bg-white' : 'bg-[#D95379]'}`} title="Ngày có lịch thi"></span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </header>
+
+            {/* MAIN GRID FOR IPAD 4:3 LANDSCAPE & RESPONSIVE */}
+            <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+              {/* LEFT / MAIN COLUMN: KHU VỰC 2 – DAILY SCHEDULE */}
+              <section className="xl:col-span-7 soft-card p-5 sm:p-6 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                  <div>
+                    <h2 className="text-lg sm:text-xl font-bold">Khu vực 2 · Daily Schedule</h2>
+                    <p className="text-xs text-muted">
+                      Tiết học/thi cố định được giữ nguyên nền tảng; bạn có thể thêm, sửa, xóa mục tự tạo hoặc cập nhật trạng thái.
+                    </p>
+                  </div>
+                  <span className="text-xs font-semibold px-3 py-1 rounded-full bg-cream border border-hairline self-start">
+                    {filteredBlocks.length} khung giờ
+                  </span>
+                </div>
+
+                {/* Legend / Filter pills */}
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setFilterCat('ALL')}
+                    className={`px-3 py-1.5 rounded-full text-xs font-medium border transition ${
+                      filterCat === 'ALL' ? 'bg-ink text-white border-ink' : 'bg-cream text-muted border-hairline'
+                    }`}
+                  >
+                    Tất cả
+                  </button>
+                  {Object.entries(CATEGORY_STYLES).map(([key, st]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setFilterCat(key)}
+                      className={`px-3 py-1.5 rounded-full text-xs font-medium border transition flex items-center gap-1.5 ${
+                        filterCat === key ? 'bg-ink text-white border-ink' : 'bg-white text-ink border-hairline'
+                      }`}
+                    >
+                      <span className="w-2 h-2 rounded-full" style={{ backgroundColor: st.dot }}></span>
+                      {st.label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Add custom block form */}
+                <form onSubmit={handleAddBlock} className="bg-cream/80 border border-hairline rounded-2xl p-3.5 grid grid-cols-1 sm:grid-cols-6 gap-2.5">
+                  <input
+                    type="text"
+                    value={newBlock.time}
+                    onChange={(e) => setNewBlock({ ...newBlock, time: e.target.value })}
+                    placeholder="23:30–24:00"
+                    className="sm:col-span-1 px-3 py-2 rounded-xl bg-white border border-hairline text-xs font-medium"
+                  />
+                  <select
+                    value={newBlock.category}
+                    onChange={(e) => setNewBlock({ ...newBlock, category: e.target.value })}
+                    className="sm:col-span-1 px-3 py-2 rounded-xl bg-white border border-hairline text-xs font-medium"
+                  >
+                    <option value="study">Tự học</option>
+                    <option value="practice">Luyện đề</option>
+                    <option value="extra">Học thêm</option>
+                    <option value="rest">Nghỉ ngơi</option>
+                    <option value="leisure">Giải trí</option>
+                  </select>
+                  <input
+                    type="text"
+                    value={newBlock.subject}
+                    onChange={(e) => setNewBlock({ ...newBlock, subject: e.target.value })}
+                    placeholder="Môn học"
+                    className="sm:col-span-1 px-3 py-2 rounded-xl bg-white border border-hairline text-xs"
+                  />
+                  <input
+                    type="text"
+                    value={newBlock.content}
+                    onChange={(e) => setNewBlock({ ...newBlock, content: e.target.value })}
+                    placeholder="Nội dung cần học..."
+                    className="sm:col-span-2 px-3 py-2 rounded-xl bg-white border border-hairline text-xs"
+                  />
+                  <button
+                    type="submit"
+                    className="sm:col-span-1 min-h-[38px] px-3 py-2 rounded-xl bg-blushDark text-white text-xs font-semibold hover:opacity-95 transition"
+                  >
+                    + Thêm
+                  </button>
+                </form>
+
+                {/* Timeline list */}
+                <div className="space-y-2.5 max-h-[680px] overflow-y-auto pr-1">
+                  {filteredBlocks.map((b) => {
+                    const st = CATEGORY_STYLES[b.category] || CATEGORY_STYLES.study;
+                    const statusLabel =
+                      b.status === 'completed'
+                        ? 'Hoàn thành'
+                        : b.status === 'in_progress'
+                        ? 'Đang học'
+                        : 'Chưa bắt đầu';
+                    const statusColor =
+                      b.status === 'completed'
+                        ? 'bg-mint text-mintDark'
+                        : b.status === 'in_progress'
+                        ? 'bg-peachPastel text-peachDark'
+                        : 'bg-cream text-muted';
+
+                    const isEditing = editingBlockId === b.id;
+
+                    return (
+                      <div
+                        key={b.id}
+                        className={`rounded-2xl border p-3.5 ${st.bg} ${st.border} transition ${
+                          b.status === 'completed' ? 'opacity-75' : ''
+                        }`}
+                      >
+                        {isEditing ? (
+                          <div className="space-y-2 bg-white p-3 rounded-xl border border-hairline">
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                              <input
+                                type="text"
+                                defaultValue={b.time}
+                                onChange={(e) => setEditDraft({ ...editDraft, time: e.target.value })}
+                                className="px-2.5 py-1.5 rounded-lg border border-hairline text-xs"
+                              />
+                              <input
+                                type="text"
+                                defaultValue={b.content}
+                                onChange={(e) => setEditDraft({ ...editDraft, content: e.target.value })}
+                                className="sm:col-span-2 px-2.5 py-1.5 rounded-lg border border-hairline text-xs"
+                              />
+                            </div>
+                            <input
+                              type="text"
+                              defaultValue={b.goal}
+                              onChange={(e) => setEditDraft({ ...editDraft, goal: e.target.value })}
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-hairline text-xs"
+                            />
+                            <div className="flex justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setEditingBlockId(null)}
+                                className="px-3 py-1 rounded-lg text-xs bg-cream"
+                              >
+                                Hủy
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => saveEditBlock(b.id)}
+                                className="px-3 py-1 rounded-lg text-xs bg-blushDark text-white font-semibold"
+                              >
+                                Lưu
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2.5">
+                            <div className="space-y-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-xs font-bold bg-white/90 px-2.5 py-1 rounded-lg border border-hairline">
+                                  {b.time}
+                                </span>
+                                <span className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${st.badge}`}>
+                                  {b.activity}
+                                </span>
+                                {b.subject && b.subject !== '—' && (
+                                  <span className="text-xs font-bold text-ink bg-white/75 px-2.5 py-0.5 rounded-full">
+                                    {b.subject}
+                                  </span>
+                                )}
+                                {b.locked && (
+                                  <span className="text-[11px] px-2 py-0.5 rounded-full bg-white/80 text-muted border border-hairline">
+                                    Lịch gốc cố định
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-sm font-semibold text-ink pt-0.5">{b.content}</p>
+                              <p className="text-xs text-muted">Mục tiêu: {b.goal}</p>
+                            </div>
+
+                            <div className="flex sm:flex-col items-center sm:items-end justify-between gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => cycleBlockStatus(b.id)}
+                                className={`min-h-[34px] px-3 py-1 rounded-xl text-xs font-semibold transition ${statusColor}`}
+                              >
+                                {statusLabel}
+                              </button>
+
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setActiveTaskLabel(`${b.subject !== '—' ? b.subject + ' – ' : ''}${b.content}`);
+                                    setMode('focus');
+                                    setRunning(false);
+                                    setRemainingSec(durations.focus * 60);
+                                  }}
+                                  className="px-2.5 py-1 rounded-lg bg-white/90 hover:bg-white text-[11px] font-medium border border-hairline"
+                                >
+                                  Pomodoro
+                                </button>
+                                {!b.locked && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setEditingBlockId(b.id);
+                                        setEditDraft({ time: b.time, content: b.content, goal: b.goal });
+                                      }}
+                                      className="px-2 py-1 rounded-lg bg-white/90 hover:bg-white text-[11px] border border-hairline"
+                                    >
+                                      Sửa
+                                    </button>
+                                    {b.isCustom && (
+                                      <button
+                                        type="button"
+                                        onClick={() => deleteBlock(b.id)}
+                                        className="px-2 py-1 rounded-lg bg-white/90 hover:bg-blush text-[11px] text-[#B95272] border border-hairline"
+                                      >
+                                        Xóa
+                                      </button>
+                                    )}
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+
+              {/* RIGHT COLUMN: POMODORO + CHECKLIST + AI ASSISTANT */}
+              <div className="xl:col-span-5 space-y-5">
+                {/* KHU VỰC 3 – POMODORO TIMER */}
+                <section className="soft-card p-5 sm:p-6 space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-lg font-bold">Khu vực 3 · Pomodoro Timer</h2>
+                    <span className="text-xs font-semibold px-3 py-1 rounded-full bg-mint text-mintDark">
+                      Đã hoàn thành: {currentDay.pomodoroCount || 0} phiên
+                    </span>
+                  </div>
+
+                  <div className="flex gap-1.5 bg-cream p-1 rounded-2xl border border-hairline">
+                    {[
+                      { id: 'focus', label: `Focus (${durations.focus}p)` },
+                      { id: 'short', label: `Short Break (${durations.short}p)` },
+                      { id: 'long', label: `Long Break (${durations.long}p)` }
+                    ].map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => {
+                          setRunning(false);
+                          setEndAtMs(null);
+                          setMode(m.id);
+                          setRemainingSec(durations[m.id] * 60);
+                        }}
+                        className={`flex-1 min-h-[38px] rounded-xl text-xs font-semibold transition ${
+                          mode === m.id ? 'bg-white text-ink shadow-sm' : 'text-muted'
+                        }`}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="text-center py-3 bg-blush/45 rounded-3xl border border-blushDark/20">
+                    <div className="text-xs font-medium text-muted px-4 truncate">
+                      Đang thực hiện: <strong className="text-ink">{activeTaskLabel}</strong>
+                    </div>
+                    <div className="text-5xl sm:text-6xl font-bold tracking-tight my-2 tabular-nums">
+                      {mins}:{secs}
+                    </div>
+                    <div className="w-48 mx-auto h-2 bg-white rounded-full overflow-hidden border border-hairline">
+                      <div
+                        className="h-full bg-blushDark transition-all duration-300"
+                        style={{ width: `${progressPct}%` }}
+                      ></div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {!running ? (
+                      <button
+                        type="button"
+                        onClick={startTimer}
+                        className="min-h-[44px] col-span-2 rounded-2xl bg-blushDark text-white text-sm font-bold hover:opacity-95 transition"
+                      >
+                        {remainingSec < totalModeSec ? 'RESUME' : 'START'}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={pauseTimer}
+                        className="min-h-[44px] col-span-2 rounded-2xl bg-peachDark text-white text-sm font-bold hover:opacity-95 transition"
+                      >
+                        PAUSE
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={resetTimer}
+                      className="min-h-[44px] rounded-2xl bg-cream border border-hairline text-xs font-semibold hover:bg-blush/40"
+                    >
+                      RESET
+                    </button>
+                    <button
+                      type="button"
+                      onClick={skipTimer}
+                      className="min-h-[44px] rounded-2xl bg-cream border border-hairline text-xs font-semibold hover:bg-blush/40"
+                    >
+                      SKIP
+                    </button>
+                  </div>
+
+                  {/* Custom durations */}
+                  <div className="grid grid-cols-3 gap-2 pt-1 text-xs">
+                    <label className="bg-cream p-2 rounded-xl border border-hairline">
+                      <span className="block text-[11px] text-muted">Focus (phút)</span>
+                      <input
+                        type="number"
+                        min="1"
+                        max="120"
+                        value={durations.focus}
+                        onChange={(e) => {
+                          const v = Math.max(1, Number(e.target.value) || 25);
+                          setDurations({ ...durations, focus: v });
+                          if (!running && mode === 'focus') setRemainingSec(v * 60);
+                        }}
+                        className="w-full bg-transparent font-bold text-ink mt-0.5"
+                      />
+                    </label>
+                    <label className="bg-cream p-2 rounded-xl border border-hairline">
+                      <span className="block text-[11px] text-muted">Short (phút)</span>
+                      <input
+                        type="number"
+                        min="1"
+                        max="60"
+                        value={durations.short}
+                        onChange={(e) => {
+                          const v = Math.max(1, Number(e.target.value) || 5);
+                          setDurations({ ...durations, short: v });
+                          if (!running && mode === 'short') setRemainingSec(v * 60);
+                        }}
+                        className="w-full bg-transparent font-bold text-ink mt-0.5"
+                      />
+                    </label>
+                    <label className="bg-cream p-2 rounded-xl border border-hairline">
+                      <span className="block text-[11px] text-muted">Long (phút)</span>
+                      <input
+                        type="number"
+                        min="1"
+                        max="90"
+                        value={durations.long}
+                        onChange={(e) => {
+                          const v = Math.max(1, Number(e.target.value) || 15);
+                          setDurations({ ...durations, long: v });
+                          if (!running && mode === 'long') setRemainingSec(v * 60);
+                        }}
+                        className="w-full bg-transparent font-bold text-ink mt-0.5"
+                      />
+                    </label>
+                  </div>
+                </section>
+
+                {/* KHU VỰC 4 – TODAY'S TASKS CHECKLIST */}
+                <section className="soft-card p-5 sm:p-6 space-y-4">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h2 className="text-lg font-bold">Khu vực 4 · TODAY’S TASKS</h2>
+                      <p className="text-xs text-muted">
+                        Hoàn thành {completedTasksCount}/{totalTasksCount} nhiệm vụ ({taskRate}%)
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSortByPriority(!sortByPriority)}
+                      className="px-3 py-1.5 rounded-xl bg-cream border border-hairline text-xs font-semibold"
+                    >
+                      {sortByPriority ? 'Ưu tiên: Cao → Thấp' : 'Thứ tự gốc'}
+                    </button>
+                  </div>
+
+                  <div className="w-full h-2.5 bg-cream rounded-full overflow-hidden border border-hairline">
+                    <div
+                      className="h-full bg-mintDark transition-all duration-300"
+                      style={{ width: `${taskRate}%` }}
+                    ></div>
+                  </div>
+
+                  <form onSubmit={handleAddTask} className="grid grid-cols-1 sm:grid-cols-5 gap-2">
+                    <input
+                      type="text"
+                      value={newTask.title}
+                      onChange={(e) => setNewTask({ ...newTask, title: e.target.value })}
+                      placeholder="Thêm nhiệm vụ học tập..."
+                      className="sm:col-span-2 px-3 py-2 rounded-xl bg-cream border border-hairline text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={newTask.subject}
+                      onChange={(e) => setNewTask({ ...newTask, subject: e.target.value })}
+                      placeholder="Môn"
+                      className="sm:col-span-1 px-3 py-2 rounded-xl bg-cream border border-hairline text-xs"
+                    />
+                    <select
+                      value={newTask.priority}
+                      onChange={(e) => setNewTask({ ...newTask, priority: e.target.value })}
+                      className="sm:col-span-1 px-3 py-2 rounded-xl bg-cream border border-hairline text-xs"
+                    >
+                      <option value="High">High Priority</option>
+                      <option value="Medium">Medium Priority</option>
+                      <option value="Low">Low Priority</option>
+                    </select>
+                    <button
+                      type="submit"
+                      className="sm:col-span-1 min-h-[38px] px-3 py-2 rounded-xl bg-lavenderDark text-white text-xs font-semibold"
+                    >
+                      + Thêm
+                    </button>
+                  </form>
+
+                  <div className="space-y-2 max-h-[320px] overflow-y-auto pr-1">
+                    {sortedTasks.length === 0 ? (
+                      <div className="text-center py-6 text-xs text-muted bg-cream rounded-2xl border border-hairline">
+                        Chưa có nhiệm vụ nào cho ngày này. Hãy thêm nhiệm vụ để bắt đầu theo dõi.
+                      </div>
+                    ) : (
+                      sortedTasks.map((t) => {
+                        const prBadge =
+                          t.priority === 'High'
+                            ? 'bg-blush text-[#B95272]'
+                            : t.priority === 'Medium'
+                            ? 'bg-peachPastel text-peachDark'
+                            : 'bg-skyPastel text-skyDark';
+                        return (
+                          <div
+                            key={t.id}
+                            className="flex items-start justify-between gap-2.5 p-3 rounded-2xl bg-cream/75 border border-hairline"
+                          >
+                            <label className="flex items-start gap-2.5 cursor-pointer flex-1">
+                              <input
+                                type="checkbox"
+                                checked={t.done}
+                                onChange={() => toggleTaskDone(t.id)}
+                                className="mt-0.5 w-4 h-4 accent-[#4D9E85]"
+                              />
+                              <div className="text-xs">
+                                <div className={`font-semibold ${t.done ? 'line-through text-muted' : 'text-ink'}`}>
+                                  {t.title}
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[11px] text-muted">
+                                  <span className={`px-2 py-0.5 rounded-full font-semibold ${prBadge}`}>
+                                    {t.priority}
+                                  </span>
+                                  <span>{t.subject}</span>
+                                  <span>· {t.estimatedMin} phút</span>
+                                  <span>· Hạn {t.dueTime}</span>
+                                </div>
+                              </div>
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => deleteTask(t.id)}
+                              className="text-xs text-muted hover:text-[#B95272] px-1.5"
+                              title="Xóa nhiệm vụ"
+                            >
+                              ✕
+                            </button>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </section>
+
+                {/* KHU VỰC 7 – AI STUDY ASSISTANT */}
+                <section className="soft-card p-5 sm:p-6 space-y-3">
+                  <h2 className="text-lg font-bold">Trợ lý AI Study Assistant</h2>
+                  <p className="text-xs text-muted">
+                    Ví dụ: <em>“Hôm nay tôi không hoàn thành bài tập Toán.”</em> hoặc <em>“Tôi chỉ còn 2 tiếng để học.”</em>
+                  </p>
+                  <form onSubmit={generateAiProposal} className="flex gap-2">
+                    <input
+                      type="text"
+                      value={aiPrompt}
+                      onChange={(e) => setAiPrompt(e.target.value)}
+                      placeholder="Nhập yêu cầu điều chỉnh kế hoạch..."
+                      className="flex-1 px-3.5 py-2.5 rounded-2xl bg-cream border border-hairline text-xs sm:text-sm"
+                    />
+                    <button
+                      type="submit"
+                      className="min-h-[42px] px-4 rounded-2xl bg-ink text-white text-xs font-semibold"
+                    >
+                      Phân tích
+                    </button>
+                  </form>
+
+                  {aiProposal && (
+                    <div className="p-3.5 rounded-2xl bg-lavender/60 border border-lavenderDark/30 space-y-2.5 text-xs">
+                      <p className="font-semibold text-ink">{aiProposal.summary}</p>
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setAiProposal(null)}
+                          className="px-3 py-1.5 rounded-xl bg-white border border-hairline"
+                        >
+                          Bỏ qua
+                        </button>
+                        <button
+                          type="button"
+                          onClick={applyAiProposal}
+                          className="px-3 py-1.5 rounded-xl bg-lavenderDark text-white font-semibold"
+                        >
+                          Xác nhận cập nhật
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </section>
+              </div>
+            </div>
+
+            {/* KHU VỰC 5 – PROGRESS ANALYTICS (100% REAL DATA) */}
+            <section className="soft-card p-5 sm:p-6 space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div>
+                  <h2 className="text-lg sm:text-xl font-bold">Khu vực 5 · Progress Analytics</h2>
+                  <p className="text-xs text-muted">
+                    Số liệu tổng hợp trực tiếp từ hoạt động thực tế của bạn (không dùng dữ liệu ảo).
+                  </p>
+                </div>
+              </div>
+
+              {/* 4 KPI cards */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="p-4 rounded-2xl bg-cream border border-hairline">
+                  <div className="text-xs text-muted">Giờ học dự kiến (ngày)</div>
+                  <div className="text-2xl font-bold mt-1">{(plannedStudyMin / 60).toFixed(1)}h</div>
+                </div>
+                <div className="p-4 rounded-2xl bg-cream border border-hairline">
+                  <div className="text-xs text-muted">Giờ học thực tế (ngày)</div>
+                  <div className="text-2xl font-bold text-mintDark mt-1">
+                    {((currentDay.actualStudyMin || 0) / 60).toFixed(1)}h
+                  </div>
+                </div>
+                <div className="p-4 rounded-2xl bg-cream border border-hairline">
+                  <div className="text-xs text-muted">Tỷ lệ hoàn thành task</div>
+                  <div className="text-2xl font-bold text-lavenderDark mt-1">{taskRate}%</div>
+                </div>
+                <div className="p-4 rounded-2xl bg-cream border border-hairline">
+                  <div className="text-xs text-muted">Nhiệm vụ tồn đọng</div>
+                  <div className="text-2xl font-bold text-[#B95272] mt-1">
+                    {Math.max(0, totalTasksCount - completedTasksCount)}
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                {/* Weekly Study Hours Bar Chart */}
+                <div className="p-4 rounded-2xl bg-cream/70 border border-hairline space-y-3">
+                  <h3 className="text-sm font-bold">Weekly Study Hours (7 ngày đầu · Dự kiến vs Thực tế)</h3>
+                  {weeklySeries.every((d) => d.plannedH === 0 && d.actualH === 0) ? (
+                    <div className="py-10 text-center text-xs text-muted">
+                      Chưa có dữ liệu học tập. Hãy đánh dấu hoàn thành khung giờ hoặc chạy Pomodoro để ghi nhận.
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-7 gap-2 items-end h-44 pt-4">
+                      {weeklySeries.map((d) => {
+                        const maxH = Math.max(6, ...weeklySeries.map((x) => Math.max(x.plannedH, x.actualH)));
+                        const pPct = Math.min(100, Math.round((d.plannedH / maxH) * 100));
+                        const aPct = Math.min(100, Math.round((d.actualH / maxH) * 100));
+                        return (
+                          <div key={d.date} className="flex flex-col items-center h-full justify-end gap-1">
+                            <div className="text-[10px] font-semibold text-muted">{d.actualH}h/{d.plannedH}h</div>
+                            <div className="w-full flex items-end justify-center gap-1 h-28">
+                              <div
+                                className="w-2.5 rounded-t-md bg-lavenderDark/50"
+                                style={{ height: `${pPct}%` }}
+                                title={`Dự kiến: ${d.plannedH}h`}
+                              ></div>
+                              <div
+                                className="w-2.5 rounded-t-md bg-mintDark"
+                                style={{ height: `${aPct}%` }}
+                                title={`Thực tế: ${d.actualH}h`}
+                              ></div>
+                            </div>
+                            <span className="text-[11px] font-semibold">{d.shortLabel}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Subject Performance */}
+                <div className="p-4 rounded-2xl bg-cream/70 border border-hairline space-y-3">
+                  <h3 className="text-sm font-bold">Subject Performance (Phân bổ thời gian theo môn)</h3>
+                  {subjectStats.length === 0 ? (
+                    <div className="py-10 text-center text-xs text-muted">
+                      Chưa có dữ liệu môn học cho ngày được chọn.
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5 max-h-48 overflow-y-auto pr-1">
+                      {subjectStats.map(([subj, stat]) => {
+                        const pct = stat.planned > 0 ? Math.min(100, Math.round((stat.completed / stat.planned) * 100)) : 0;
+                        return (
+                          <div key={subj} className="space-y-1">
+                            <div className="flex justify-between text-xs">
+                              <span className="font-semibold">{subj}</span>
+                              <span className="text-muted">
+                                {stat.completed}p hoàn thành / {stat.planned}p dự kiến ({pct}%)
+                              </span>
+                            </div>
+                            <div className="w-full h-2 bg-white rounded-full overflow-hidden border border-hairline">
+                              <div className="h-full bg-blushDark" style={{ width: `${pct}%` }}></div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </section>
+          </div>
+
+          {/* SETTINGS MODAL */}
+          {showSettings && (
+            <div className="fixed inset-0 bg-black/30 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+              <div className="soft-card max-w-md w-full p-6 space-y-4">
+                <h3 className="text-lg font-bold">Quản lý dữ liệu & Cài đặt</h3>
+                <p className="text-xs text-muted">
+                  Dữ liệu được lưu cục bộ trên trình duyệt của thiết bị hiện tại qua <code>localStorage</code>.
+                </p>
+                <div className="flex flex-col gap-2.5">
+                  <button
+                    type="button"
+                    onClick={exportJson}
+                    className="min-h-[44px] w-full rounded-2xl bg-mint text-mintDark font-semibold text-sm"
+                  >
+                    Xuất bản sao lưu JSON
+                  </button>
+                  <button
+                    type="button"
+                    onClick={resetAllToOriginal}
+                    className="min-h-[44px] w-full rounded-2xl bg-blush text-[#B95272] font-semibold text-sm"
+                  >
+                    Khôi phục lịch gốc 12 ngày (13/12 – 24/12/2026)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowSettings(false)}
+                    className="min-h-[44px] w-full rounded-2xl bg-cream border border-hairline font-semibold text-sm"
+                  >
+                    Đóng
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+  </script>
+</body>
+</html>
